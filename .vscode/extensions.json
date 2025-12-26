@@ -1,3 +1,5 @@
 {
-  "recommendations": ["biomejs.biome", "mkhl.direnv", "ms-playwright.playwright", "vitest.explorer"]
+  "recommendations": [
+    "arcanis.vscode-zipfs"
+  ]
 }

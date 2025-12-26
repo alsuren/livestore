@@ -1,70 +1,45 @@
 {
-  "name": "@livestore/monorepo",
-  "version": "0.0.0",
-  "private": true,
-  "devDependencies": {
-    "@biomejs/biome": "^2.1.3",
-    "@effect/language-service": "^0.36.0",
-    "@types/node": "catalog:",
-    "@vitest/ui": "catalog:",
-    "husky": "^9.1.7",
-    "madge": "^8.0.0",
-    "syncpack": "^13.0.4",
-    "typescript": "^5.9.2",
-    "vite": "^7.1.3",
-    "vitest": "catalog:",
-    "yaml": "^2.8.1"
-  },
-  "packageManager": "pnpm@10.13.1",
-  "pnpm": {
-    "patchedDependencies": {
-      "graphology@0.26.0-alpha1": "patches/graphology-npm-0.26.0-alpha1-264be2a8c9.patch"
-    },
-    "onlyBuiltDependencies": [
-      "@parcel/watcher",
-      "@tailwindcss/oxide",
-      "dtrace-provider",
-      "esbuild",
-      "msgpackr-extract",
-      "protobufjs",
-      "sharp",
-      "workerd"
-    ]
-  },
-  "resolutions": {
-    "@livestore/adapter-expo": "workspace:*",
-    "@livestore/adapter-node": "workspace:*",
-    "@livestore/adapter-web": "workspace:*",
-    "@livestore/cli": "workspace:*",
-    "@livestore/common": "workspace:*",
-    "@livestore/devtools-expo": "workspace:*",
-    "@livestore/devtools-vite": "0.4.0-dev.3",
-    "@livestore/devtools-web-common": "workspace:*",
-    "@livestore/livestore": "workspace:*",
-    "@livestore/peer-deps": "workspace:*",
-    "@livestore/react": "workspace:*",
-    "@livestore/solid": "workspace:*",
-    "@livestore/sqlite-wasm": "workspace:*",
-    "@livestore/sync-cf": "workspace:*",
-    "@livestore/sync-electric": "workspace:*",
-    "@livestore/utils": "workspace:*",
-    "@livestore/utils-dev": "workspace:*",
-    "@livestore/wa-sqlite": "workspace:*",
-    "@livestore/webmesh": "workspace:*",
-    "esbuild": "0.25.6"
-  },
-  "resolutions#": {
-    "esbuild": "Needed for CF Wrangler / vinxi build",
-    "@livestore/*": "Needed to force PNPM to install local packages"
-  },
+  "name": "wa-sqlite",
+  "version": "1.0.9",
+  "type": "module",
+  "main": "src/sqlite-api.js",
+  "types": "src/types/index.d.ts",
+  "files": [
+    "src/sqlite-constants.js",
+    "src/sqlite-api.js",
+    "src/types/*",
+    "src/FacadeVFS.js",
+    "src/VFS.js",
+    "src/WebLocksMixin.js",
+    "src/examples/*",
+    "dist/*",
+    "test/*"
+  ],
   "scripts": {
-    "_build:ts": "tsc --build tsconfig.dev.json && tsc --build tsconfig.examples.json",
-    "build": "pnpm run build:ts",
-    "build:clean": "bash -c \"find {examples,packages} -path '*node_modules*' -prune -o \\( -name 'dist' -type d -o -name '*.tsbuildinfo' \\) -exec rm -rf {} +\"",
-    "build:ts": "tsc --build tsconfig.dev.json",
-    "pack:tmp": "pnpm --filter '@livestore/*' exec -- pnpm pack --out tmp/pack.tgz",
-    "prepare": "husky",
-    "test": "CI=1 pnpm --parallel run test",
-    "update-lockfile": "CI=1 pnpm install --lockfile-only"
-  }
+    "build-docs": "typedoc",
+    "start": "web-dev-server --node-resolve",
+    "test": "web-test-runner",
+    "test-manual": "web-test-runner --manual"
+  },
+  "devDependencies": {
+    "@types/jasmine": "^5.1.4",
+    "@web/dev-server": "^0.4.6",
+    "@web/test-runner": "^0.20.0",
+    "@web/test-runner-core": "^0.13.4",
+    "comlink": "^4.4.1",
+    "jasmine-core": "^4.5.0",
+    "monaco-editor": "^0.34.1",
+    "typedoc": "^0.25.7",
+    "typescript": "^5.3.3",
+    "web-test-runner-jasmine": "^0.0.6"
+  },
+  "dependenciesMeta": {
+    "monaco-editor@0.34.1": {
+      "unplugged": true
+    },
+    "web-test-runner-jasmine@0.0.6": {
+      "unplugged": true
+    }
+  },
+  "packageManager": "yarn@4.0.2"
 }
