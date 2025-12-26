@@ -11,11 +11,11 @@
  *  Javascript types that SQLite can use
  * 
  * C integer and floating-point types both map to/from Javascript `number`.
- * Blob data can be provided to SQLite as `Uint8Array<ArrayBuffer>` or `number[]` (with
+ * Blob data can be provided to SQLite as `Uint8Array` or `number[]` (with
  * each element converted to a byte); SQLite always returns blob data as
- * `Uint8Array<ArrayBuffer>`
+ * `Uint8Array`
  */
-type SQLiteCompatibleType = number|string|Uint8Array<ArrayBuffer>|Array<number>|bigint|null;
+type SQLiteCompatibleType = number|string|Uint8Array|Array<number>|bigint|null;
 
 /**
  * SQLite Virtual File System object
@@ -33,11 +33,9 @@ type SQLiteCompatibleType = number|string|Uint8Array<ArrayBuffer>|Array<number>|
  * @see https://sqlite.org/vfs.html
  * @see https://sqlite.org/c3ref/io_methods.html
  */
-interface SQLiteVFS {
+declare interface SQLiteVFS {
   /** Maximum length of a file path in UTF-8 bytes (default 64) */
   mxPathName?: number;
-
-  name: string;
 
   close(): void|Promise<void>;
   isReady(): boolean|Promise<boolean>;
@@ -119,11 +117,11 @@ interface SQLiteVFS {
 }
 
 /**
- * Options object argument for {@link SQLiteAPI['statements']}
+ * Options object argument for {@link SQLiteAPI.statements}
  */
 declare interface SQLitePrepareOptions {
   /**
-   * Statement handles prepared and yielded by {@link SQLiteAPI['statements']}
+   * Statement handles prepared and yielded by {@link SQLiteAPI.statements}
    * are normally valid only within the scope of an iteration.
    * Set `unscoped` to `true` to give iterated statements an arbitrary
    * lifetime.
@@ -153,14 +151,14 @@ declare interface SQLitePrepareOptions {
  * 
  * ```javascript
  * // Import an ES6 module factory function from one of the
- * // package builds, either '@livestore/wa-sqlite.mjs' (synchronous) or
- * // '@livestore/wa-sqlite-async.mjs' (asynchronous). You should only
+ * // package builds, either 'wa-sqlite.mjs' (synchronous) or
+ * // 'wa-sqlite-async.mjs' (asynchronous). You should only
  * // use the asynchronous build if you plan to use an
  * // asynchronous VFS or module.
- * import SQLiteESMFactory from '@livestore/wa-sqlite/dist/wa-sqlite.mjs';
+ * import SQLiteESMFactory from 'wa-sqlite/dist/wa-sqlite.mjs';
  * 
  * // Import the Javascript API wrappers.
- * import * as SQLite from '@livestore/wa-sqlite';
+ * import * as SQLite from 'wa-sqlite';
  * 
  * // Use an async function to simplify Promise handling.
  * (async function() {
@@ -180,7 +178,7 @@ declare interface SQLitePrepareOptions {
  * 
  * @see https://sqlite.org/c3ref/funclist.html
  */
-interface SQLiteAPI {
+declare interface SQLiteAPI {
   /**
    * Bind a collection of values to a statement
    * 
@@ -244,7 +242,7 @@ interface SQLiteAPI {
    * @param value 
    * @returns `SQLITE_OK` (throws exception on error)
    */
-  bind_blob(stmt: number, i: number, value: Uint8Array<ArrayBuffer>|Array<number>): number;
+  bind_blob(stmt: number, i: number, value: Uint8Array|Array<number>): number;
 
   /**
    * Bind number to prepared statement parameter
@@ -333,71 +331,6 @@ interface SQLiteAPI {
   changes(db): number;
 
   /**
-   * https://www.sqlite.org/c3ref/deserialize.html
-   * int sqlite3_deserialize(
-   *   sqlite3 *db,            The database connection
-   *   const char *zSchema,    Which DB to reopen with the deserialization
-   *   unsigned char *pData,   The serialized database content
-   *   sqlite3_int64 szDb,     Number bytes in the deserialization
-   *   sqlite3_int64 szBuf,    Total size of buffer pData[]
-   *   unsigned mFlags         Zero or more SQLITE_DESERIALIZE_* flags
-   * );
-   */
-  deserialize(
-    db: number,
-    zSchema: string,
-    pData: Uint8Array<ArrayBuffer>,
-    szDb: number,
-    szBuf: number,
-    mFlags: number
-  ): number;
-
-  /**
-   * unsigned char *sqlite3_serialize(
-   *  sqlite3 *db,           The database connection
-   *  const char *zSchema,   Which DB to serialize. ex: "main", "temp", ...
-   *  sqlite3_int64 *piSize, Write size of the DB here, if not NULL
-   *  unsigned int mFlags    Zero or more SQLITE_SERIALIZE_* flags
-   * );
-   */
-  serialize(
-    db: number,
-    zSchema: string,
-    // mFlags: number
-  ): Uint8Array<ArrayBuffer>;
-
-  // sqlite3_backup *sqlite3_backup_init(
-  //   sqlite3 *pDest,                        /* Destination database handle */
-  //   const char *zDestName,                 /* Destination database name */
-  //   sqlite3 *pSource,                      /* Source database handle */
-  //   const char *zSourceName                /* Source database name */
-  // );
-  // int sqlite3_backup_step(sqlite3_backup *p, int nPage);
-  // int sqlite3_backup_finish(sqlite3_backup *p);
-  // int sqlite3_backup_remaining(sqlite3_backup *p);
-  // int sqlite3_backup_pagecount(sqlite3_backup *p);
-
-  backup_init(
-    pDest: number,
-    zDestName: string,
-    pSource: number,
-    zSourceName: string
-  ): number;
-
-  backup_step(p: number, nPage: number): number;
-  backup_finish(p: number): number;
-  backup_remaining(p: number): number;
-  backup_pagecount(p: number): number;
-
-  /**
-   * Combines the `backup_init`, `backup_step`, and `backup_finish` functions.
-   * destName/sourceName is usually "main" or "temp".
-   * 
-   * @returns `SQLITE_OK` (throws exception on error)
-   */
-  backup(pDest: number, zDestName: string, pSource: number, zSourceName: string): number;
-
-  /**
    * Reset all bindings on a prepared statement.
    * @see https://www.sqlite.org/c3ref/clear_bindings.html
    * @param stmt prepared statement pointer
@@ -440,7 +373,7 @@ interface SQLiteAPI {
    * @param i column index
    * @returns column value
    */
-  column_blob(stmt: number, i: number): Uint8Array<ArrayBuffer>;
+  column_blob(stmt: number, i: number): Uint8Array;
 
   /**
    * Get storage size for column text or blob
@@ -590,8 +523,7 @@ interface SQLiteAPI {
     db: number,
     zSQL: string,
     callback?: (row: Array<SQLiteCompatibleType|null>, columns: string[]) => void
-  // ): Promise<number>;
-  ): number;
+  ): Promise<number>;
 
   /**
    * Destroy a prepared statement object compiled by {@link statements}
@@ -602,8 +534,7 @@ interface SQLiteAPI {
    * @param stmt prepared statement pointer
    * @returns Promise resolving to `SQLITE_OK` or error status
    */
-  // finalize(stmt: number): Promise<number>;
-  finalize(stmt: number): number;
+  finalize(stmt: number): Promise<number>;
 
   /**
    * Test for autocommit mode
@@ -658,12 +589,6 @@ interface SQLiteAPI {
     zVfs?: string    
   ): Promise<number>;
 
-  open_v2Sync(
-    zFilename: string,
-    iFlags?: number,
-    zVfs?: string    
-  ): number;
-
   /**
    * Specify callback to be invoked between long-running queries
    * 
@@ -682,9 +607,9 @@ interface SQLiteAPI {
    * Reset a prepared statement object
    * @see https://www.sqlite.org/c3ref/reset.html
    * @param stmt prepared statement pointer
-   * @returns `SQLITE_OK` (rejects on error)
+   * @returns Promise-wrapped `SQLITE_OK` (rejects on error)
    */
-  reset(stmt: number): number;
+  reset(stmt: number): Promise<number>;
 
   /**
    * Convenience function to call `result_*` based of the type of `value`
@@ -699,7 +624,7 @@ interface SQLiteAPI {
    * @param context context pointer
    * @param value 
    */
-  result_blob(context: number, value: Uint8Array<ArrayBuffer>|number[]): void;
+  result_blob(context: number, value: Uint8Array|number[]): void;
 
   /**
    * Set the result of a function or vtable column
@@ -810,8 +735,7 @@ interface SQLiteAPI {
    * @param sql 
    * @param options
    */
-  // statements(db: number, sql: string, options?: SQLitePrepareOptions): AsyncIterable<number>;
-  statements(db: number, sql: string, options?: SQLitePrepareOptions): ReadonlyArray<number>;
+  statements(db: number, sql: string, options?: SQLitePrepareOptions): AsyncIterable<number>;
 
   /**
    * Evaluate an SQL statement
@@ -820,8 +744,7 @@ interface SQLiteAPI {
    * @returns Promise resolving to `SQLITE_ROW` or `SQLITE_DONE`
    * (rejects on error)
    */
-  // step(stmt: number): Promise<number>;
-  step(stmt: number): number;
+  step(stmt: number): Promise<number>;
 
    /**
    * Register an update hook
@@ -842,8 +765,6 @@ interface SQLiteAPI {
    update_hook(
     db: number,
     callback: (updateType: number, dbName: string|null, tblName: string|null, rowid: bigint) => void): void;
-
-
 
   /**
    * Extract a value from `sqlite3_value`
@@ -869,7 +790,7 @@ interface SQLiteAPI {
    * @param pValue `sqlite3_value` pointer
    * @returns value
    */
-  value_blob(pValue: number): Uint8Array<ArrayBuffer>;
+  value_blob(pValue: number): Uint8Array;
 
   /**
    * Get blob or text size for value
@@ -928,108 +849,10 @@ interface SQLiteAPI {
    * @returns `SQLITE_OK` (throws exception on error)
    */
   vfs_register(vfs: SQLiteVFS, makeDefault?: boolean): number;
-
-  vfs_registered: Set<string>;
-
-  /**
-   * Create a new session object for a database.
-   * 
-   * @param db database pointer
-   * @param zDb database name
-   * @returns session pointer
-   */
-  session_create(db: number, zDb: string): number;
-
-  /**
-   * Attach a database to a session.
-   * 
-   * @param pSession session pointer
-   * @param zTab table name
-   * @returns `SQLITE_OK` (throws exception on error)
-   */
-  session_attach(pSession: number, zTab: string | null): number;
-
-  /**
-   * Enable or disable a session.
-   * 
-   * @param pSession session pointer
-   * @param enable 
-   */
-  session_enable(pSession: number, enable: boolean): void;
-
-  /**
-   * Get the changeset for a session.
-   * 
-   * @param pSession session pointer
-   * @returns {result: number, size: number, changeset: Uint8Array<ArrayBuffer>}
-   */
-  session_changeset(pSession: number): {
-    result: number;
-    size: number;
-    changeset: Uint8Array<ArrayBuffer> | null;
-  };
-
-  session_changeset_inverted(pSession: number): {
-    result: number;
-    size: number;
-    changeset: Uint8Array<ArrayBuffer>;
-  };
-
-  /**
-   * Delete a session object.
-   * 
-   * @param pSession session pointer
-   */
-  session_delete(pSession: number): void;
-
-  /**
-   * Start a changeset.
-   * 
-   * @param changeset changeset blob to import from
-   * @returns changeset iterator pointer
-   */
-  changeset_start(changesetBlob: Uint8Array<ArrayBuffer>): number;
-
-  /**
-   * Finalize a changeset iterator.
-   * 
-   * @param pIter changeset iterator pointer
-   * @returns `SQLITE_OK` (throws exception on error)
-   */
-  changeset_finalize(pIter: number): number;
-
-  /**
-   * Invert a changeset.
-   * 
-   * @param input changeset to invert
-   * @returns inverted changeset
-   */
-  changeset_invert(input: Uint8Array<ArrayBuffer>): Uint8Array<ArrayBuffer>;
-
-  /**
-   * Apply a changeset to a database.
-   * 
-   * @param db database pointer
-   * @param changeset changeset to apply
-   * @returns `SQLITE_OK` (throws exception on error)
-   */
-  changeset_apply(db: number, changeset: Uint8Array<ArrayBuffer>, options?: {
-    onConflict?: (conflictType: number) => 0 | 1 | 2
-  }): number;
-
 }
-
-   type SQLiteAPI_ = SQLiteAPI;
-   type SQLiteVFS_ = SQLiteVFS
-
-declare module '@livestore/wa-sqlite' {
-  export type SQLiteVFS = SQLiteVFS_;
-  export type  SQLiteAPI =  SQLiteAPI_ 
-}
-
 
 /** @ignore */
-declare module '@livestore/wa-sqlite/src/sqlite-constants.js' {
+declare module 'wa-sqlite/src/sqlite-constants.js' {
   export const SQLITE_OK: 0;
   export const SQLITE_ERROR: 1;
   export const SQLITE_INTERNAL: 2;
@@ -1264,8 +1087,8 @@ declare module '@livestore/wa-sqlite/src/sqlite-constants.js' {
   export const SQLITE_PREPARE_NO_VTAB: 0x04;
 }
 
-declare module '@livestore/wa-sqlite' {
-  export * from '@livestore/wa-sqlite/src/sqlite-constants.js';
+declare module 'wa-sqlite' {
+  export * from 'wa-sqlite/src/sqlite-constants.js';
 
   /**
    * @ignore
@@ -1284,23 +1107,22 @@ declare module '@livestore/wa-sqlite' {
 }
 
 /** @ignore */
-declare module '@livestore/wa-sqlite/dist/wa-sqlite.mjs' {
+declare module 'wa-sqlite/dist/wa-sqlite.mjs' {
   function ModuleFactory(config?: object): Promise<any>;
   export = ModuleFactory;
 }
 
 /** @ignore */
-declare module '@livestore/wa-sqlite/dist/wa-sqlite-async.mjs' {
+declare module 'wa-sqlite/dist/wa-sqlite-async.mjs' {
   function ModuleFactory(config?: object): Promise<any>;
   export = ModuleFactory;
 }
 
 /** @ignore */
-declare module '@livestore/wa-sqlite/src/VFS.js' {
-  export * from '@livestore/wa-sqlite/src/sqlite-constants.js';
+declare module 'wa-sqlite/src/VFS.js' {
+  export * from 'wa-sqlite/src/sqlite-constants.js';
 
   export class Base {
-    name: string;
     mxPathName: number;
     /**
      * @param {number} fileId
@@ -1309,23 +1131,23 @@ declare module '@livestore/wa-sqlite/src/VFS.js' {
     xClose(fileId: number): number;
     /**
      * @param {number} fileId
-     * @param {Uint8Array<ArrayBuffer>} pData
+     * @param {Uint8Array} pData
      * @param {number} iOffset
      * @returns {number}
      */
     xRead(fileId: number, pData: {
         size: number;
-        value: Uint8Array<ArrayBuffer>;
+        value: Uint8Array;
     }, iOffset: number): number;
     /**
      * @param {number} fileId
-     * @param {Uint8Array<ArrayBuffer>} pData
+     * @param {Uint8Array} pData
      * @param {number} iOffset
      * @returns {number}
      */
     xWrite(fileId: number, pData: {
         size: number;
-        value: Uint8Array<ArrayBuffer>;
+        value: Uint8Array;
     }, iOffset: number): number;
     /**
      * @param {number} fileId
@@ -1413,30 +1235,8 @@ declare module '@livestore/wa-sqlite/src/VFS.js' {
 }
 
 /** @ignore */
-declare module '@livestore/wa-sqlite/src/FacadeVFS.js' {
-  export type FacadeVFS = any
-}
-  
-
-declare module '@livestore/wa-sqlite/src/examples/AccessHandlePoolVFS.js' {
-  import * as VFS from "@livestore/wa-sqlite/src/VFS.js";
-  export class AccessHandlePoolVFS extends VFS.Base {
-    constructor(name: string, module: any)
-    static create(name: string, module: any): Promise<AccessHandlePoolVFS>;
-  }
-}
-
-declare module '@livestore/wa-sqlite/src/examples/OPFSCoopSyncVFS.js' {
-  import * as VFS from "@livestore/wa-sqlite/src/VFS.js";
-  export class OPFSCoopSyncVFS extends VFS.Base {
-    constructor(name: string, module: any)
-    static create(name: string, module: any): Promise<OPFSCoopSyncVFS>;
-  }
-}
-
-/** @ignore */
-declare module '@livestore/wa-sqlite/src/examples/IndexedDbVFS.js' {
-  import * as VFS from "@livestore/wa-sqlite/src/VFS.js";
+declare module 'wa-sqlite/src/examples/IndexedDbVFS.js' {
+  import * as VFS from "wa-sqlite/src/VFS.js";
   export class IndexedDbVFS extends VFS.Base {
     /**
      * @param {string} idbName Name of IndexedDB database.
@@ -1446,8 +1246,7 @@ declare module '@livestore/wa-sqlite/src/examples/IndexedDbVFS.js' {
     mapIdToFile: Map<any, any>;
     cacheSize: number;
     db: any;
-    // close(): Promise<void>;
-    close(): void;
+    close(): Promise<void>;
     /**
      * Delete a file from IndexedDB.
      * @param {string} name
@@ -1489,8 +1288,8 @@ declare module '@livestore/wa-sqlite/src/examples/IndexedDbVFS.js' {
 }
 
 /** @ignore */
-declare module '@livestore/wa-sqlite/src/examples/MemoryVFS.js' {
-  import * as VFS from "@livestore/wa-sqlite/src/VFS.js";
+declare module 'wa-sqlite/src/examples/MemoryVFS.js' {
+  import * as VFS from "wa-sqlite/src/VFS.js";
   /** @ignore */
   export class MemoryVFS extends VFS.Base {
     name: string;
@@ -1500,14 +1299,14 @@ declare module '@livestore/wa-sqlite/src/examples/MemoryVFS.js' {
 }
 
 /** @ignore */
-declare module '@livestore/wa-sqlite/src/examples/MemoryAsyncVFS.js' {
-  import { MemoryVFS } from "@livestore/wa-sqlite/src/examples/MemoryVFS.js";
+declare module 'wa-sqlite/src/examples/MemoryAsyncVFS.js' {
+  import { MemoryVFS } from "wa-sqlite/src/examples/MemoryVFS.js";
   export class MemoryAsyncVFS extends MemoryVFS {
   }
 }
 
 /** @ignore */
-declare module '@livestore/wa-sqlite/src/examples/tag.js' {
+declare module 'wa-sqlite/src/examples/tag.js' {
   /**
    * @ignore
    * Template tag builder. This function creates a tag with an API and

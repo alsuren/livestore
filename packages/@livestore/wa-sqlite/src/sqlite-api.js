@@ -6,7 +6,7 @@ export * from './sqlite-constants.js';
 const MAX_INT64 = 0x7fffffffffffffffn;
 const MIN_INT64 = -0x8000000000000000n;
 
-// const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
+const AsyncFunction = Object.getPrototypeOf(async function(){}).constructor;
 
 export class SQLiteError extends Error {
   constructor(message, code) {
@@ -15,8 +15,7 @@ export class SQLiteError extends Error {
   }
 }
 
-// const async = true;
-const async = false;
+const async = true;
 
 /**
  * Builds a Javascript API from the Emscripten module. This API is still
@@ -240,69 +239,6 @@ export function Factory(Module) {
     };
   })();
 
-  sqlite3.deserialize = (function() {
-    const fname = 'sqlite3_deserialize';
-    const f = Module.cwrap(fname, ...decl('nnnnnn:n'));
-    return function(db, schema, data, szDb, szBuf, flags) {
-      verifyDatabase(db);
-      const ptr = Module._sqlite3_malloc(szDb);
-      Module.HEAPU8.subarray(ptr).set(data);
-      const result = f(db, schema, ptr, szDb, szBuf, flags);
-      return result;
-    };
-  })();
-
-  const SQLITE_SERIALIZE_NOCOPY = 0x0_01
-
-  sqlite3.serialize = (function() {
-    const fname = 'sqlite3_serialize';
-    const f = Module.cwrap(fname, ...decl('nsnn:n'));
-    return function(db, schema) {
-      verifyDatabase(db);
-      const piSize = tmpPtr[0];
-      let address = f(db, schema, piSize, 0); // 0 means no flags
-      if (address === 0) {
-        address = f(db, schema, piSize, SQLITE_SERIALIZE_NOCOPY);
-        const size = Module.getValue(piSize, '*');
-        const result = Module.HEAPU8.subarray(address, address + size);
-        // NOTE Given that the memory is owned by SQLite, we must copy it.
-        // Warning: We're not super confident yet about this code path. There might be dragons.
-        return new Uint8Array(result.slice());
-      } else {
-        const size = Module.getValue(piSize, '*');
-        const result = Module.HEAPU8.subarray(address, address + size);
-        // Copy the data immediately, then free the SQLite buffer to prevent ref-count issues
-        const copy = new Uint8Array(result);
-        Module._sqlite3_free(address); 
-        return copy;
-      }
-    };
-  })();
-
-  // https://www.sqlite.org/c3ref/backup_finish.html
-  // https://www.sqlite.org/backup.html
-  sqlite3.backup = (function() {
-    const fInit = Module.cwrap('sqlite3_backup_init', ...decl('nsns:n'));
-    const fStep = Module.cwrap('sqlite3_backup_step', ...decl('nn:n'));
-    const fFinish = Module.cwrap('sqlite3_backup_finish', ...decl('n:n'));
-    return function(dest, destName, source, sourceName) {
-      verifyDatabase(dest);
-      verifyDatabase(source);
-      const backup = fInit(dest, destName, source, sourceName);
-      if (backup === 0) {
-        const errMsg = Module.ccall('sqlite3_errmsg', 'string', ['number'], [dest]);
-        throw new SQLiteError(`backup failed: ${errMsg}`, SQLite.SQLITE_ERROR);
-      }
-      // TODO also allow run in chunks with some yielding mechanism
-      fStep(backup, -1); // -1 means do it in one go
-      return fFinish(backup);
-    };
-  })();
-  
-
-  // TODO implement this at some point
-  // sqlite3.backup_step = (function() {
-
   sqlite3.clear_bindings = (function() {
     const fname = 'sqlite3_clear_bindings';
     const f = Module.cwrap(fname, ...decl('n:n'));
@@ -316,11 +252,9 @@ export function Factory(Module) {
   sqlite3.close = (function() {
     const fname = 'sqlite3_close';
     const f = Module.cwrap(fname, ...decl('n:n'), { async });
-    // return async function(db) {
-    return function(db) {
+    return async function(db) {
       verifyDatabase(db);
-      // const result = await f(db);
-      const result = f(db);
+      const result = await f(db);
       databases.delete(db);
       return check(fname, result, db);
     };
@@ -354,11 +288,8 @@ export function Factory(Module) {
       verifyStatement(stmt);
       const nBytes = sqlite3.column_bytes(stmt, iCol);
       const address = f(stmt, iCol);
-      if (address === 0) {
-        return null; // Handle NULL BLOBs
-      }
       const result = Module.HEAPU8.subarray(address, address + nBytes);
-      return new Uint8Array(result); // Ensure a copy is returned
+      return result;
     };
   })();
 
@@ -460,10 +391,9 @@ export function Factory(Module) {
     
     // Convert SQLite callback arguments to JavaScript-friendly arguments.
     function adapt(f) {
-      // return f instanceof AsyncFunction ?
-      //   (async (ctx, n, values) => f(ctx, Module.HEAP32.subarray(values / 4, values / 4 + n))) :
-      //   ((ctx, n, values) => f(ctx, Module.HEAP32.subarray(values / 4, values / 4 + n)));
-      return ((ctx, n, values) => f(ctx, Module.HEAP32.subarray(values / 4, values / 4 + n)));
+      return f instanceof AsyncFunction ?
+        (async (ctx, n, values) => f(ctx, Module.HEAP32.subarray(values / 4, values / 4 + n))) :
+        ((ctx, n, values) => f(ctx, Module.HEAP32.subarray(values / 4, values / 4 + n)));
     }
 
     const result = Module.create_function(
@@ -488,33 +418,16 @@ export function Factory(Module) {
     };
   })();
 
-  // sqlite3.exec = async function(db, sql, callback) {
-  //   for await (const stmt of sqlite3.statements(db, sql)) {
-  //     let columns;
-  //     while (await sqlite3.step(stmt) === SQLite.SQLITE_ROW) {
-  //       if (callback) {
-  //         columns = columns ?? sqlite3.column_names(stmt);
-  //         const row = sqlite3.row(stmt);
-  //         await callback(row, columns);
-  //       }
-  //     }
-  //   }
-  //   return SQLite.SQLITE_OK;
-  // };
-  sqlite3.exec = function(db, sql, callback) {
-    const stmts = sqlite3.statements(db, sql, { unscoped: true });
-    for (const stmt of stmts) {
+  sqlite3.exec = async function(db, sql, callback) {
+    for await (const stmt of sqlite3.statements(db, sql)) {
       let columns;
-      while (sqlite3.step(stmt) === SQLite.SQLITE_ROW) {
+      while (await sqlite3.step(stmt) === SQLite.SQLITE_ROW) {
         if (callback) {
           columns = columns ?? sqlite3.column_names(stmt);
           const row = sqlite3.row(stmt);
-          callback(row, columns);
+          await callback(row, columns);
         }
       }
-    }
-    for (const stmt of stmts) {
-      sqlite3.finalize(stmt);
     }
     return SQLite.SQLITE_OK;
   };
@@ -522,10 +435,8 @@ export function Factory(Module) {
   sqlite3.finalize = (function() {
     const fname = 'sqlite3_finalize';
     const f = Module.cwrap(fname, ...decl('n:n'), { async });
-    // return async function(stmt) {
-    //   const result = await f(stmt);
-    return function(stmt) {
-      const result = f(stmt);
+    return async function(stmt) {
+      const result = await f(stmt);
       mapStmtToDB.delete(stmt)
 
       // Don't throw on error here. Typically the error has already been
@@ -584,37 +495,13 @@ export function Factory(Module) {
         databases.add(db);
 
         Module.ccall('RegisterExtensionFunctions', 'void', ['number'], [db]);
-        check(fname, rc, db);
+        check(fname, rc);
         return db;
       } finally {
         Module._sqlite3_free(zVfs);
       }
     };
   })();
-
-  sqlite3.open_v2Sync = (function() {
-    const fname = 'sqlite3_open_v2';
-    const f = Module.cwrap(fname, ...decl('snnn:n'), { async });
-    return function(zFilename, flags, zVfs) {
-      flags = flags || SQLite.SQLITE_OPEN_CREATE | SQLite.SQLITE_OPEN_READWRITE;
-      zVfs = createUTF8(zVfs);
-      try {
-        // Allow retry operations.
-        // const rc = await retry(() => f(zFilename, tmpPtr[0], flags, zVfs));
-        const rc = f(zFilename, tmpPtr[0], flags, zVfs);
-
-        const db = Module.getValue(tmpPtr[0], '*');
-        databases.add(db);
-
-        Module.ccall('RegisterExtensionFunctions', 'void', ['number'], [db]);
-        check(fname, rc, db);
-        return db;
-      } finally {
-        Module._sqlite3_free(zVfs);
-      }
-    };
-  })();
-
 
   sqlite3.progress_handler = function(db, nProgressOps, handler, userData) {
     verifyDatabase(db);
@@ -624,9 +511,9 @@ export function Factory(Module) {
   sqlite3.reset = (function() {
     const fname = 'sqlite3_reset';
     const f = Module.cwrap(fname, ...decl('n:n'), { async });
-    return function(stmt) {
+    return async function(stmt) {
       verifyStatement(stmt);
-      const result = f(stmt);
+      const result = await f(stmt);
       return check(fname, result, mapStmtToDB.get(stmt));
     };
   })();
@@ -745,10 +632,9 @@ export function Factory(Module) {
       ];
     };
     function adapt(f) {
-      // return f instanceof AsyncFunction ?
-      //   (async (_, iAction, p3, p4, p5, p6) => f(...cvtArgs(_, iAction, p3, p4, p5, p6))) :
-      //   ((_, iAction, p3, p4, p5, p6) => f(...cvtArgs(_, iAction, p3, p4, p5, p6)));
-      return ((_, iAction, p3, p4, p5, p6) => f(...cvtArgs(_, iAction, p3, p4, p5, p6)));
+      return f instanceof AsyncFunction ?
+        (async (_, iAction, p3, p4, p5, p6) => f(...cvtArgs(_, iAction, p3, p4, p5, p6))) :
+        ((_, iAction, p3, p4, p5, p6) => f(...cvtArgs(_, iAction, p3, p4, p5, p6)));
     }
 
     const result = Module.set_authorizer(db, adapt(xAuth), pApp);
@@ -770,14 +656,11 @@ export function Factory(Module) {
       'sqlite3_prepare_v3',
       'number',
       ['number', 'number', 'number', 'number', 'number', 'number'],
-      // { async: true });
-      { async: false });
+      { async: true });
 
-      const stmts = [];
-
-      // return (async function*() {
+    return (async function*() {
       const onFinally = [];
-      // try {
+      try {
         // Encode SQL string to UTF-8.
         const utf8 = textEncoder.encode(sql);
 
@@ -814,13 +697,15 @@ export function Factory(Module) {
           // Call sqlite3_prepare_v3() for the next statement.
           // Allow retry operations.
           const zTail = Module.getValue(pzTail, '*');
-          const rc = prepare(
-            db,
-            zTail,
-            pzEnd - pzTail,
-            options.flags || 0,
-            pStmt,
-            pzTail);
+          const rc = await retry(() => {
+            return prepare(
+              db,
+              zTail,
+              pzEnd - pzTail,
+              options.flags || 0,
+              pStmt,
+              pzTail);
+          });
 
           if (rc !== SQLite.SQLITE_OK) {
             check('sqlite3_prepare_v3', rc, db);
@@ -829,29 +714,25 @@ export function Factory(Module) {
           stmt = Module.getValue(pStmt, '*');
           if (stmt) {
             mapStmtToDB.set(stmt, db);
-            // yield stmt;
-            stmts.push(stmt);
+            yield stmt;
           }
         } while (stmt);
-      // } finally {
-      //   while (onFinally.length) {
-      //     onFinally.pop()();
-      //   }
-      // }
-
-      return stmts;
+      } finally {
+        while (onFinally.length) {
+          onFinally.pop()();
+        }
+      }
+    })();
   };
 
   sqlite3.step = (function() {
     const fname = 'sqlite3_step';
     const f = Module.cwrap(fname, ...decl('n:n'), { async });
-    // return async function(stmt) {
-    return function(stmt) {
+    return async function(stmt) {
       verifyStatement(stmt);
 
       // Allow retry operations.
-      // const rc = await retry(() => f(stmt));
-      const rc = f(stmt);
+      const rc = await retry(() => f(stmt));
 
       return check(fname, rc, mapStmtToDB.get(stmt), [SQLite.SQLITE_ROW, SQLite.SQLITE_DONE]);
     };
@@ -875,317 +756,13 @@ export function Factory(Module) {
       ];
     };
     function adapt(f) {
-      // return f instanceof AsyncFunction ?
-      //   (async (iUpdateType, dbName, tblName, lo32, hi32) => f(...cvtArgs(iUpdateType, dbName, tblName, lo32, hi32))) :
-      //   ((iUpdateType, dbName, tblName, lo32, hi32) => f(...cvtArgs(iUpdateType, dbName, tblName, lo32, hi32)));
-      return ((iUpdateType, dbName, tblName, lo32, hi32) => f(...cvtArgs(iUpdateType, dbName, tblName, lo32, hi32)));
+      return f instanceof AsyncFunction ?
+        (async (iUpdateType, dbName, tblName, lo32, hi32) => f(...cvtArgs(iUpdateType, dbName, tblName, lo32, hi32))) :
+        ((iUpdateType, dbName, tblName, lo32, hi32) => f(...cvtArgs(iUpdateType, dbName, tblName, lo32, hi32)));
     }
 
     Module.update_hook(db, adapt(xUpdateHook));
   };;
-
-  // Session extension bindings
-  sqlite3.session_create = (function() {
-    const fname = 'sqlite3session_create';
-    const f = Module.cwrap(fname, ...decl('nsn:n'));
-    return function(db, zDb) {
-      verifyDatabase(db);
-      const ppSession = Module._malloc(4);
-      const result = f(db, zDb, ppSession);
-
-      if (result !== SQLite.SQLITE_OK) {
-        check(fname, result, db);
-      }
-
-      const pSession = Module.getValue(ppSession, 'i32');
-      return pSession;
-    };
-  })();
-
-  sqlite3.session_attach = (function() {
-    const fname = 'sqlite3session_attach';
-    const f = Module.cwrap(fname, ...decl('ns:n'));
-    return function(pSession, zTab) {
-      if (typeof pSession !== 'number') {
-        throw new SQLiteError('Invalid session object', SQLite.SQLITE_MISUSE);
-      }
-      const result = f(pSession, zTab);
-      return check(fname, result);
-    };
-  })();
-
-  sqlite3.session_enable = (function() {
-    const fname = 'sqlite3session_enable';
-    const f = Module.cwrap(fname, ...decl('nn:n'));
-    return function(pSession, enableBool) {
-      const enable = enableBool ? 1 : 0;
-      if (typeof pSession !== 'number') {
-        throw new SQLiteError('Invalid session object', SQLite.SQLITE_MISUSE);
-      }
-      const result = f(pSession, enable);
-      if (result !== enable) {
-        throw new SQLiteError('Failed to enable session', SQLite.SQLITE_MISUSE);
-      }
-    };
-  })();
-
-  sqlite3.session_changeset = (function() {
-    const fname = 'sqlite3session_changeset';
-    const f = Module.cwrap(fname, ...decl('nnn:n'));
-    return function(pSession) {
-      if (typeof pSession !== 'number') {
-        throw new SQLiteError('Invalid session object', SQLite.SQLITE_MISUSE);
-      }
-      
-      // Allocate memory for the size (int) and the changeset pointer (void*)
-      const sizePtr = Module._malloc(4);
-      const changesetPtrPtr = Module._malloc(4);
-      
-      try {
-        const result = f(pSession, sizePtr, changesetPtrPtr);
-        if (result === SQLite.SQLITE_OK) {
-          // Get the size of the changeset
-          const size = Module.getValue(sizePtr, 'i32');
-          // Get the pointer to the changeset
-          const changesetPtr = Module.getValue(changesetPtrPtr, 'i32');
-          
-          // Ensure the pointer is valid before accessing memory
-          if (changesetPtr === 0) {
-            return {
-              result: result,
-              size: 0,
-              changeset: null
-            }
-          }
-
-          // Copy the changeset data
-          const changeset = new Uint8Array(Module.HEAPU8.subarray(changesetPtr, changesetPtr + size));
-
-          // Free the allocated changeset memory
-          Module._sqlite3_free(changesetPtr);
-          
-          // Return a copy of the changeset
-          return {
-            result: result,
-            size: size,
-            changeset: changeset
-          };
-        }
-        return check(fname, result);
-      } finally {
-        // Free the allocated memory
-        Module._free(sizePtr);
-        Module._free(changesetPtrPtr);
-      }
-    };
-  })();
-
-  sqlite3.session_delete = (function() {
-    const fname = 'sqlite3session_delete';
-    const f = Module.cwrap(fname, ...decl('n:v'));
-    return function(pSession) {
-      if (typeof pSession !== 'number') {
-        throw new SQLiteError('Invalid session object', SQLite.SQLITE_MISUSE);
-      }
-      const result = f(pSession);
-      return result;
-    };
-  })();
-
-  sqlite3.changeset_start = (function() {
-    const fname = 'sqlite3changeset_start';
-    const f = Module.cwrap(fname, ...decl('nnn:n'));
-    return function(changesetData) {
-      // Allocate memory for the input changeset data
-      const inPtr = Module._sqlite3_malloc(changesetData.length);
-      Module.HEAPU8.subarray(inPtr).set(changesetData);
-
-      // Allocate memory for the changeset iterator pointer
-      const ppIter = Module._malloc(4);
-
-      try {
-        // Call the wrapped C function
-        const result = f(ppIter, changesetData.length, inPtr);
-
-        if (result !== SQLite.SQLITE_OK) {
-          check(fname, result); // Handle errors appropriately
-        }
-
-        // Retrieve the changeset iterator handle
-        const pIter = Module.getValue(ppIter, 'i32');
-
-        return pIter;
-      } finally {
-        // Free allocated memory
-        Module._sqlite3_free(inPtr);
-        Module._free(ppIter);
-      }
-    };
-  })();
-
-  sqlite3.changeset_finalize = (function() {
-    const fname = 'sqlite3changeset_finalize';
-    const f = Module.cwrap(fname, ...decl('n:n'));
-    return function(pIter) {
-      const result = f(pIter);
-      return result;
-    };
-  })();
-
-  sqlite3.changeset_invert = (function() {
-    const fname = 'sqlite3changeset_invert';
-    const f = Module.cwrap(fname, ...decl('nn:nn'));
-    return function(changesetData) {
-      // Allocate memory for the input changeset data
-      const inPtr = Module._sqlite3_malloc(changesetData.length);
-      Module.HEAPU8.subarray(inPtr).set(changesetData);
-
-      // Allocate memory for the output changeset length and pointer
-      const outLengthPtr = Module._malloc(4);
-      const outPtrPtr = Module._malloc(4);
-
-      // Call the wrapped C function
-      const result = f(changesetData.length, inPtr, outLengthPtr, outPtrPtr);
-
-      if (result !== SQLite.SQLITE_OK) {
-        check(fname, result); // Handle errors appropriately
-      }
-
-      // Retrieve the size and pointer of the inverted changeset
-      const outLength = Module.getValue(outLengthPtr, 'i32');
-      const changesetOutPtr = Module.getValue(outPtrPtr, 'i32');
-
-      // Copy the inverted changeset data
-      const changesetOut = new Uint8Array(Module.HEAPU8.buffer, changesetOutPtr, outLength).slice();
-
-      // Free allocated memory
-      Module._sqlite3_free(inPtr);
-
-      // TODO investigate why freeing these pointers causes a crash
-      // RuntimeError: Out of bounds memory access (evaluating 'Module._sqlite3_free(outLengthPtr)')
-      // Repro: https://gist.github.com/schickling/08b10b6fda8583601e586cb0bea333ce
-
-      // Module._sqlite3_free(outLengthPtr);
-      // Module._sqlite3_free(outPtrPtr);
-
-      Module._sqlite3_free(changesetOutPtr);
-
-      return changesetOut;
-    };
-  })();
-
-  /** 
-   * Convenience function to get an inverted changeset from a session
-   * without having to call sqlite3session_changeset() and then sqlite3changeset_invert().
-   * It's more efficient as it's reusing the same memory allocation for the changeset.
-   */
-  sqlite3.session_changeset_inverted = (function() {
-    const fnameChangeset = 'sqlite3session_changeset';
-    const fChangeset = Module.cwrap(fnameChangeset, ...decl('nnn:n'));
-    const fnameInvert = 'sqlite3changeset_invert';
-    const fInvert = Module.cwrap(fnameInvert, ...decl('nn:nn'));
-    return function(pSession) {
-      if (typeof pSession !== 'number') {
-        throw new SQLiteError('Invalid session object', SQLite.SQLITE_MISUSE);
-      }
-
-      // Allocate memory for the size (int) and the changeset pointer (void*)
-      const sizePtr = Module._malloc(4);
-      const changesetPtrPtr = Module._malloc(4);
-
-      // Allocate memory for the size (int) and the inverted changeset pointer (void*)
-      const sizePtrInvert = Module._malloc(4);
-      const changesetPtrPtrInvert = Module._malloc(4);
-      
-      try {
-        const changesetResult = fChangeset(pSession, sizePtr, changesetPtrPtr);
-        if (changesetResult !== SQLite.SQLITE_OK) {
-          return check(fnameChangeset, changesetResult);
-        }
-
-        // Get the size of the changeset
-        const size = Module.getValue(sizePtr, 'i32');
-        // Get the pointer to the changeset
-        const changesetPtr = Module.getValue(changesetPtrPtr, 'i32');
-
-        
-        const invertedResult = fInvert(size, changesetPtr, sizePtrInvert, changesetPtrPtrInvert);
-        
-        if (invertedResult !== SQLite.SQLITE_OK) {
-          return check(fnameInvert, invertedResult);
-        }
-
-        // Get the size of the changeset
-        const sizeInvert = Module.getValue(sizePtrInvert, 'i32');
-        // Get the pointer to the changeset
-        const changesetPtrInvert = Module.getValue(changesetPtrPtrInvert, 'i32');
-        
-        // Copy the changeset data
-        const changesetInvert = new Uint8Array(Module.HEAPU8.buffer, changesetPtrInvert, sizeInvert);
-
-        Module._sqlite3_free(changesetPtr);
-        Module._sqlite3_free(changesetPtrInvert)
-
-        // Return a copy of the changeset
-        return {
-          result: changesetResult,
-          size: size,
-          changeset: new Uint8Array(changesetInvert)
-        };
-      } finally {
-        // Free the allocated memory
-        Module._free(sizePtr);
-        Module._free(changesetPtrPtr);
-        Module._free(sizePtrInvert);
-        Module._free(changesetPtrPtrInvert);
-      }
-
-    };
-  })();
-
-  sqlite3.changeset_apply = (function() {
-    const fname = 'sqlite3changeset_apply';
-    const f = Module.cwrap(fname, ...decl('nnnnnn:n'));
-    return function(db, changesetData, options) {
-      /*
-        int sqlite3changeset_apply(
-          sqlite3 *db,                    Apply change to "main" db of this handle
-          int nChangeset,                 Size of changeset in bytes 
-          void *pChangeset,               Changeset blob
-          int(*xFilter)(
-            void *pCtx,                   Copy of sixth arg to _apply() 
-            const char *zTab              Table name 
-          ),
-          int(*xConflict)(
-            void *pCtx,                   Copy of sixth arg to _apply() 
-            int eConflict,                DATA, MISSING, CONFLICT, CONSTRAINT 
-            sqlite3_changeset_iter *p     Handle describing change and conflict
-          ),
-          void *pCtx                      First argument passed to xConflict
-        );
-      */
-      const inPtr = Module._sqlite3_malloc(changesetData.length);
-      Module.HEAPU8.subarray(inPtr).set(changesetData);
-
-      // https://sqlite.org/session/c_changeset_abort.html
-      const SQLITE_CHANGESET_REPLACE = 1
-      const onConflict = () => {
-        return SQLITE_CHANGESET_REPLACE;
-      }
-
-      const result = f(db, changesetData.length, inPtr, null, onConflict, null);
-
-      Module._sqlite3_free(inPtr);
-
-      if (result !== SQLite.SQLITE_OK) {
-        check(fname, result);
-      }
-
-      return result;
-    }
-  })();
-
-  // Session extension bindings end
 
   sqlite3.value = function(pValue) {
     const type = sqlite3.value_type(pValue);
@@ -1274,17 +851,10 @@ export function Factory(Module) {
     };
   })();
 
-  const registeredVfs = new Set();
-
   sqlite3.vfs_register = function(vfs, makeDefault) {
-    if (registeredVfs.has(vfs.name)) return
     const result = Module.vfs_register(vfs, makeDefault);
-    const res = check('sqlite3_vfs_register', result);
-    registeredVfs.add(vfs.name);
-    return res
+    return check('sqlite3_vfs_register', result);
   };
-
-  sqlite3.vfs_registered = registeredVfs;
 
   function check(fname, result, db = null, allowed = [SQLite.SQLITE_OK]) {
     if (allowed.includes(result)) return result;

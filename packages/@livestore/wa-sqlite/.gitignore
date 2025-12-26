@@ -9,12 +9,7 @@
 !.yarn/versions
 .pnp.*
 
-node_modules
-
 /cache
 /debug
 /deps
 /tmp
-
-# Nix build results
-result
