@@ -1,0 +1,37 @@
+#!/bin/sh
+set -eu
+
+# Prevent pushes that contain commits with the message 'REVERTME'.
+# For each ref being pushed, check new commits and reject if any message contains REVERTME.
+
+if ! command -v git >/dev/null 2>&1; then
+  echo "git is required for this hook"
+  exit 1
+fi
+
+found=0
+while read local_ref local_sha remote_ref remote_sha; do
+  # ignore deletes
+  if [ "$local_sha" = "0000000000000000000000000000000000000000" ]; then
+    continue
+  fi
+
+  if [ "$remote_sha" = "0000000000000000000000000000000000000000" ]; then
+    range="$local_sha"
+  else
+    range="$remote_sha..$local_sha"
+  fi
+
+  # If any commit message in the range contains REVERTME, reject
+  if git log --format=%B "$range" | grep -q "REVERTME"; then
+    echo "Push rejected: one or more commits include 'REVERTME' in their message."
+    echo "Please amend the commit message (git commit --amend) or remove/rename the commit before pushing."
+    found=1
+  fi
+done
+
+if [ "$found" -ne 0 ]; then
+  exit 1
+fi
+
+exit 0
